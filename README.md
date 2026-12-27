@@ -48,7 +48,7 @@ Con el CNAME actual, abre `http://localhost:5173/`. Sin CNAME, la base es `/llm-
 
 ## Funcionalidades
 
-- 41 modelos de NanoGPT del catálogo `Uncensored` o identificados como uncensored/abliterated, con GLM 5.3 Flash Uncensored predeterminado. Selector con precios de entrada/salida por millón de tokens y ficha de contexto, salida máxima y capacidades. Actualiza la instantánea con `npm run sync:models`. El selector agrupa los modelos con visión e incluye Gemini 3.5 Flash. El chat acepta una imagen por mensaje, comprimida en el navegador, con vista previa y seguimiento en la misma conversación.
+- 41 modelos de NanoGPT del catálogo `Uncensored` o identificados como uncensored/abliterated, con GLM 5.3 Flash Uncensored predeterminado. Selector con precios de entrada/salida por millón de tokens y ficha de contexto, salida máxima y capacidades. Actualiza la instantánea con `npm run sync:models`. El selector agrupa los modelos con visión e incluye Gemini 3.5 Flash. Gemma 4 31B Gembrain Uncensored Heretic se preselecciona al adjuntar una imagen. El chat acepta una imagen por mensaje, comprimida en el navegador, con vista previa y seguimiento en la misma conversación.
 
 - Registro/login/logout, confirmación por email, recuperación y actualización de contraseña, rutas protegidas.
 - Sidebar con búsqueda por título, renombrar, archivar/recuperar y eliminar conversaciones.

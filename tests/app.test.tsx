@@ -11,7 +11,17 @@ import userEvent from "@testing-library/user-event";
 import { HashRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "../src/app/App";
-import { defaultModel, modelCatalog, modelPrice } from "../shared/models";
+import {
+  defaultModel,
+  defaultVisionModel,
+  modelCatalog,
+  modelPrice,
+} from "../shared/models";
+
+const imageData = vi.hoisted(() => "data:image/jpeg;base64,/9j/");
+vi.mock("../src/lib/vision-image", () => ({
+  prepareVisionImage: async () => imageData,
+}));
 const mock = vi.hoisted(() => {
   const tables: Record<string, Record<string, unknown>[]> = {};
   let session: unknown = null;
@@ -256,6 +266,49 @@ describe("Flujo UI completo con proveedor simulado", () => {
     await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
     await waitFor(() => expect(mock.sent[0]?.model_id).toBe(alternate.id));
   });
+  it.each([false, true])(
+    "usa Gembrain al adjuntar y permite elegir otro modelo de visión (%s)",
+    async (override) => {
+      const user = userEvent.setup();
+      const gembrain = modelCatalog.find(
+        (model) => model.id === defaultVisionModel,
+      )!;
+      mock.tables.models.push(gembrain);
+      mock.setSession({
+        access_token: "user-token",
+        user: { id: "u1", email: "test@example.com" },
+      });
+      mount();
+      const selector = await screen.findByRole<HTMLSelectElement>("combobox", {
+        name: "Modelo",
+      });
+      const fileInput = await screen.findByLabelText("Seleccionar imagen");
+      const image = new File(["image"], "foto.jpg", { type: "image/jpeg" });
+      await waitFor(() => expect(selector.value).toBe(defaultModel));
+      await user.upload(fileInput, image);
+      await waitFor(() => expect(selector.value).toBe(defaultVisionModel));
+      expect(mock.tables.profiles[0].default_model).toBe(defaultModel);
+      await user.click(screen.getByRole("button", { name: "Quitar imagen" }));
+      expect(selector.value).toBe(defaultModel);
+      await user.upload(fileInput, image);
+      await waitFor(() => expect(selector.value).toBe(defaultVisionModel));
+      if (override) await user.selectOptions(selector, defaultModel);
+      await waitFor(() =>
+        expect(
+          screen.getByRole<HTMLButtonElement>("button", {
+            name: "Enviar mensaje",
+          }).disabled,
+        ).toBe(false),
+      );
+      await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+      await waitFor(() =>
+        expect(mock.sent[0]).toMatchObject({
+          model_id: override ? defaultModel : defaultVisionModel,
+          image: imageData,
+        }),
+      );
+    },
+  );
   it("conserva la última selección en chats antiguos, nuevos y tras volver a entrar; el preset no la cambia", async () => {
     const user = userEvent.setup();
     mock.setSession({

@@ -37,7 +37,7 @@ import { usesMobileKeyboard } from "../../lib/chat-input";
 import { useData } from "../../hooks/useData";
 import { Button } from "../../components/ui/button";
 import { ModelInfo } from "../../components/ModelInfo";
-import { supportsVision } from "../../../shared/models";
+import { defaultVisionModel, supportsVision } from "../../../shared/models";
 import { visionPrompt } from "../../../shared/vision";
 import { prepareVisionImage } from "../../lib/vision-image";
 import type {
@@ -172,16 +172,13 @@ export function Chat({ userId }: { userId: string }) {
     positioned = useRef(false),
     mounted = useRef(true),
     previousHeight = useRef<number | null>(null);
-  const selectedModel = model || profile?.default_model || models[0]?.id || "",
-    visionModels = models.filter((m) => supportsVision(m.id)),
-    canUseImage = supportsVision(selectedModel),
-    selectedPreset =
-      preset === "none"
-        ? ""
-        : preset ||
-          current?.preset_id ||
-          (!id ? profile?.default_preset_id : "") ||
-          "";
+  const selectedPreset =
+    preset === "none"
+      ? ""
+      : preset ||
+        current?.preset_id ||
+        (!id ? profile?.default_preset_id : "") ||
+        "";
   const query = useInfiniteQuery({
     queryKey: ["messages", id],
     enabled: !!id,
@@ -192,6 +189,24 @@ export function Chat({ userId }: { userId: string }) {
   });
   const messages =
     streamMessages ?? (query.data?.pages.flat() || []).slice().reverse();
+  const visionModels = models.filter((m) => supportsVision(m.id));
+  const hasAttachment = Boolean(attachment || pendingUser?.image);
+  const preferredVisionModel =
+    visionModels.find((m) => m.id === defaultVisionModel)?.id ??
+    visionModels[0]?.id;
+  const conversationModel = messages.some((m) => m.has_image)
+    ? models.find((m) => m.id === current?.model_id)?.id
+    : undefined;
+  const selectedModel =
+    (hasAttachment
+      ? supportsVision(model)
+        ? model
+        : preferredVisionModel
+      : model || conversationModel) ||
+    profile?.default_model ||
+    models[0]?.id ||
+    "";
+  const canUseImage = supportsVision(selectedModel);
   const summaryQuery = useQuery({
     queryKey: ["conversation-summary", id],
     enabled: !!id,
@@ -338,13 +353,12 @@ export function Chat({ userId }: { userId: string }) {
   }
   async function selectModel(value: string) {
     if (!profile || savingModel) return;
-    const previous = selectedModel;
+    const previous = model;
     setModel(value);
     setSavingModel(true);
     try {
       await change("profiles", profile.id, { default_model: value });
       await client.invalidateQueries({ queryKey: ["profiles"] });
-      setModel("");
     } catch {
       setModel(previous);
       setNotice(
@@ -359,10 +373,7 @@ export function Chat({ userId }: { userId: string }) {
     setPreparingImage(true);
     setNotice("");
     try {
-      const image = await prepareVisionImage(file);
-      const fallback = visionModels[0];
-      if (!canUseImage && fallback) await selectModel(fallback.id);
-      setAttachment(image);
+      setAttachment(await prepareVisionImage(file));
     } catch (error) {
       setNotice(
         error instanceof Error
@@ -431,13 +442,17 @@ ${m.content}`,
             {models.length ? (
               (
                 [
-                  [visionModels, "Con visión"],
-                  [models.filter((m) => !supportsVision(m.id)), "Texto"],
+                  [visionModels, "Con visión", false],
+                  [
+                    models.filter((m) => !supportsVision(m.id)),
+                    "Texto",
+                    hasAttachment,
+                  ],
                 ] as const
               ).map(
-                ([group, label]) =>
+                ([group, label, disabled]) =>
                   group.length > 0 && (
-                    <optgroup key={label} label={label}>
+                    <optgroup key={label} label={label} disabled={disabled}>
                       {group.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.name}
