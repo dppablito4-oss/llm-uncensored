@@ -248,28 +248,23 @@ export async function imageHandler(
             Authorization: `Bearer ${key}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(
-            input.model_id === qwenImageId
+          body: JSON.stringify({
+            model: input.model_id,
+            prompt: input.prompt,
+            size: input.size === "auto" ? "auto" : input.size.replace("*", "x"),
+            n: 1,
+            response_format: "b64_json",
+            ...(input.model_id === qwenImageId
+              ? { aspect_ratio: input.aspect_ratio, output_format: "png" }
+              : {}),
+            ...(input.steps !== null
               ? {
-                  model: input.model_id,
-                  prompt: input.prompt,
-                  size: input.size,
-                  aspect_ratio: input.aspect_ratio,
-                  n: 1,
-                  output_format: "png",
-                  response_format: "b64_json",
-                }
-              : {
-                  model: input.model_id,
-                  prompt: input.prompt,
-                  size: input.size,
-                  n: 1,
-                  response_format: "b64_json",
                   num_inference_steps: input.steps,
                   guidance_scale: input.cfg_scale,
                   ...(input.seed !== null ? { seed: input.seed } : {}),
-                },
-          ),
+                }
+              : {}),
+          }),
           signal: AbortSignal.timeout(100000),
         },
       );

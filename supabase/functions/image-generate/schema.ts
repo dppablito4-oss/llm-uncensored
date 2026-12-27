@@ -40,4 +40,24 @@ const qwenRequest = z
     seed: z.null().default(null),
   })
   .strict();
-export const imageRequest = z.union([qwenRequest, legacyRequest]);
+const basicRequest = z
+  .object({
+    request_id: z.uuid(),
+    model_id: z.string().max(120),
+    prompt: z.string().trim().min(1).max(20000),
+    size: z.string().max(20),
+    aspect_ratio: z.literal("1:1").default("1:1"),
+    steps: z.null().default(null),
+    cfg_scale: z.null().default(null),
+    seed: z.null().default(null),
+  })
+  .strict()
+  .refine((input) => {
+    const model = imageModel(input.model_id);
+    return (
+      model?.mode === "basic" &&
+      model.resolutions.includes(input.size) &&
+      Array.from(input.prompt).length <= model.max_prompt_characters
+    );
+  }, "Modelo, descripción o resolución no autorizados");
+export const imageRequest = z.union([qwenRequest, legacyRequest, basicRequest]);

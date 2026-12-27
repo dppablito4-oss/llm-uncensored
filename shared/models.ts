@@ -55,3 +55,6 @@ export const modelPrice = (id: string) => {
     ? `${price(model.pricing?.prompt)} entrada / ${price(model.pricing?.completion)} salida · 1M tokens`
     : "Precio sin publicar";
 };
+
+export const supportsVision = (id: string) =>
+  findModel(id)?.capabilities.vision === true;

@@ -22,7 +22,6 @@ import {
   Archive,
   Trash2,
   Pencil,
-  ArrowUpRight,
   Image as ImageIcon,
 } from "lucide-react";
 import { supabase, configured } from "../lib/supabase";
@@ -69,13 +68,11 @@ function Workspace({ session }: { session: Session }) {
             toggle();
         }}
       >
-        <div className="brand">
-          ✳ forma<span>AI WORKSPACE</span>
-        </div>
+        <div className="brand">✳ forma</div>
         <Button className="new-chat" variant="outline" asChild>
           <NavLink to="/chat">
             <Plus size={17} />
-            Nueva conversación<span>↗</span>
+            Nuevo chat
           </NavLink>
         </Button>
         <nav className="main-nav">
@@ -177,26 +174,11 @@ function Workspace({ session }: { session: Session }) {
                 </div>
               </div>
             ))}
-          {data.length === 0 && (
-            <p className="muted small">Tus conversaciones aparecerán aquí.</p>
-          )}
           {(notice || error) && <p role="alert">{notice || error?.message}</p>}
-        </div>
-        <div className="sidebar-tip">
-          <span>UN ESPACIO QUE TE CONOCE</span>
-          <p>
-            Guarda lo importante.
-            <br />
-            Continúa desde ahí.
-          </p>
-          <NavLink to="/memory">
-            Explorar memoria <ArrowUpRight size={14} />
-          </NavLink>
         </div>
         <div className="account">
           <div className="avatar">{session.user.email?.[0]?.toUpperCase()}</div>
           <div>
-            <strong>Mi espacio</strong>
             <small>{session.user.email}</small>
           </div>
           <Button
@@ -224,6 +206,7 @@ function Workspace({ session }: { session: Session }) {
           className="toggle-sidebar"
           onClick={toggle}
           aria-label="Alternar menú"
+          aria-expanded={sidebar}
         >
           {sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
         </button>

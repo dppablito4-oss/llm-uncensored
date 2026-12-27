@@ -1,9 +1,12 @@
-﻿# Generación de imágenes
+# Generación de imágenes
 
-La sección Imágenes usa NanoGPT con `LLM_UNC_API_KEY` desde la Edge Function `image-generate`. Se ofrecen exclusivamente los modelos solicitados:
+La sección Imágenes usa NanoGPT con `LLM_UNC_API_KEY` desde la Edge Function `image-generate`. Modelos disponibles:
 
 - Animagine XL 4.0: ID `nsfw-gen-illustrious`.
 - Moxie Diffusion XL: ID `hassaku-hentai`.
+- FLUX.2 Klein 9B: ID `flux-2-klein-9b`, fotografía en seis tamaños.
+- Recraft V4.1 Flash V2: ID `recraft/v4.1/flash/v2/text-to-image`, ilustración y diseño en cinco tamaños.
+- Luma Photon Flash: ID `luma/photon-flash`, salida automática.
 - **Qwen Image 3 Uncensored** (predeterminado): ID `qwen-image-3-uncensored`.
 
 Los nombres e IDs se verificaron en el [catálogo oficial](https://nano-gpt.com/api/v1/image-models). La instantánea está en `shared/image-models.json`. Animagine y Moxie cuestan USD 0.0034 por imagen de 512×512, USD 0.0051 a 1024×1024 y USD 0.0068 a 2048×2048. Qwen cuesta USD 0.04 tanto en 1K como en 2K. La interfaz muestra la tarifa antes de generar. Se guarda el costo real reportado por el proveedor, o null si no lo reporta. La denominación Uncensored es del proveedor y no garantiza la aceptación de cualquier petición.
@@ -34,4 +37,10 @@ npm exec --package=supabase -- node scripts/smoke-images.mjs TU_PROJECT_REF --qw
 
 La prueba original genera un paisaje con Animagine y Moxie; ambos pasaron con USD 0.0034 reportados. `--qwen` realiza una sola generación Qwen en 2K y 16:9, descarga una muestra a `test-results/` (ignorado por Git) para inspección visual, comprueba persistencia y aislamiento, y elimina los archivos/cuentas temporales del backend. Las claves administrativas no se guardan. Se necesita Node de `.nvmrc` y la CLI autenticada.
 
-Los tres modelos utilizan [Image Generation OpenAI-Compatible](https://docs.nano-gpt.com/api-reference/endpoint/image-generation-openai), `POST https://nano-gpt.com/api/v1/images/generations`. Se solicita base64; la ruta de Qwen devuelve una URL firmada en la práctica. El servidor admite ambos formatos y descarga las URLs del proveedor sin credenciales ni redirecciones, con límite de 20 MB y comprobación PNG/JPEG/WebP, antes de guardar en el bucket privado. Las URLs temporales del proveedor no se guardan ni se envían al navegador. Qwen envía size (1k/2k), aspect_ratio y output_format; los otros modelos envían size, num_inference_steps, guidance_scale y seed. Los parámetros y precios de Qwen se verifican en sus [metadatos de endpoint](https://nano-gpt.com/api/v1/images/models/qwen-image-3-uncensored/endpoints).
+Todos los modelos utilizan [Image Generation OpenAI-Compatible](https://docs.nano-gpt.com/api-reference/endpoint/image-generation-openai), `POST https://nano-gpt.com/api/v1/images/generations`. Se solicita base64; la ruta de Qwen devuelve una URL firmada en la práctica. El servidor admite ambos formatos y descarga las URLs del proveedor sin credenciales ni redirecciones, con límite de 20 MB y comprobación PNG/JPEG/WebP, antes de guardar en el bucket privado. Las URLs temporales del proveedor no se guardan ni se envían al navegador. Qwen envía size (1k/2k), aspect_ratio y output_format; los otros modelos envían size, num_inference_steps, guidance_scale y seed. Los parámetros y precios de Qwen se verifican en sus [metadatos de endpoint](https://nano-gpt.com/api/v1/images/models/qwen-image-3-uncensored/endpoints).
+
+## Actualización de una instalación existente
+
+Aplica únicamente `20261227220609_multimodal_chat_and_image_models.sql` al esquema Forma. Después despliega `chat-stream` e `image-generate` antes de publicar el frontend. El secreto `LLM_UNC_API_KEY` se reutiliza.
+
+La visión en chat acepta una foto, captura o ilustración por mensaje. El navegador convierte el adjunto a JPEG, con un lado máximo de 1536 px y hasta 900 KiB. El archivo se guarda con el mensaje en la misma transacción y solo el dueño del chat puede consultarlo. Editar el mensaje conserva su adjunto y eliminarlo también elimina el archivo. Las preguntas de seguimiento pueden recuperar la imagen más reciente del contexto cuando el modelo admite visión. El JSON de la conversación incluye los adjuntos.

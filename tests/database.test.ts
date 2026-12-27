@@ -61,6 +61,12 @@ beforeAll(async () => {
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      "supabase/migrations/20261227220609_multimodal_chat_and_image_models.sql",
+      "utf8",
+    ),
+  );
   await db.query("insert into auth.users values($1,$2),($3,$4)", [
     a,
     "a@example.com",
@@ -865,5 +871,121 @@ describe.sequential("Chat sin cuotas diarias", () => {
         [owner, conversation, model],
       ),
     ).rejects.toThrow(/RATE_LIMIT/);
+  });
+});
+
+describe("Adjuntos privados", () => {
+  it("crea y edita el adjunto en la misma transacción y aplica RLS y borrado en cascada", async () => {
+    const image =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+    const conversation = (
+      await asUser<{ id: string }>(
+        a,
+        "insert into forma.conversations(user_id,title,model_id) values($1,'Foto',$2) returning id",
+        [a, model],
+      )
+    ).rows[0].id;
+    const call =
+      "select forma.begin_vision_generation($1,$2,$3,$4,$5,null,$6,$7,100,$8,$9) as id";
+    const send = [
+      a,
+      conversation,
+      crypto.randomUUID(),
+      "Describe",
+      model,
+      "send",
+      null,
+      image,
+      true,
+    ];
+    await expect(asUser(a, call, send)).rejects.toThrow(/permission denied/);
+    await db.transaction(async (tx) => {
+      await tx.exec("set local role service_role");
+      await tx.query(call, send);
+    });
+    const first = (
+      await asUser<{ id: string; has_image: boolean }>(
+        a,
+        "select id,has_image from forma.messages where conversation_id=$1",
+        [conversation],
+      )
+    ).rows[0];
+    expect(first.has_image).toBe(true);
+    expect(
+      (
+        await asUser(
+          a,
+          "select data_url from forma.message_images where message_id=$1",
+          [first.id],
+        )
+      ).rows,
+    ).toEqual([{ data_url: image }]);
+    expect(
+      (
+        await asUser(
+          b,
+          "select data_url from forma.message_images where message_id=$1",
+          [first.id],
+        )
+      ).rows,
+    ).toEqual([]);
+    await db.query(
+      "update forma.usage_events set status='complete' where conversation_id=$1",
+      [conversation],
+    );
+    const edit = [
+      a,
+      conversation,
+      crypto.randomUUID(),
+      "Lee los detalles",
+      model,
+      "edit",
+      first.id,
+      null,
+      true,
+    ];
+    await expect(db.query(call, [...edit.slice(0, -1), false])).rejects.toThrow(
+      /VISION_REQUIRED/,
+    );
+    await db.transaction(async (tx) => {
+      await tx.exec("set local role service_role");
+      await tx.query(call, edit);
+    });
+    expect(
+      (
+        await asUser(
+          a,
+          "select message_id from forma.message_images where message_id=$1",
+          [first.id],
+        )
+      ).rows,
+    ).toEqual([]);
+    const replaced = (
+      await asUser<{ id: string }>(
+        a,
+        "select id from forma.messages where conversation_id=$1 and has_image",
+        [conversation],
+      )
+    ).rows[0];
+    expect(
+      (
+        await asUser(
+          a,
+          "select data_url from forma.message_images where message_id=$1",
+          [replaced.id],
+        )
+      ).rows,
+    ).toEqual([{ data_url: image }]);
+    await asUser(a, "delete from forma.conversations where id=$1", [
+      conversation,
+    ]);
+    expect(
+      (
+        await db.query(
+          "select message_id from forma.message_images where message_id=$1",
+          [replaced.id],
+        )
+      ).rows,
+    ).toEqual([]);
   });
 });

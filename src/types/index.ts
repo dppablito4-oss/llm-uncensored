@@ -11,6 +11,7 @@ export type Message = {
   conversation_id: string;
   role: "user" | "assistant";
   content: string;
+  has_image?: boolean;
   status: "complete" | "partial" | "error";
   seq: number;
   created_at: string;

@@ -298,7 +298,7 @@ describe("Flujo UI completo con proveedor simulado", () => {
       (screen.getByRole("combobox", { name: "Modelo" }) as HTMLSelectElement)
         .value,
     ).toBe(alternate);
-    await user.click(screen.getByRole("link", { name: /Nueva conversación/ }));
+    await user.click(screen.getByRole("link", { name: "Nuevo chat" }));
     await waitFor(() =>
       expect(
         (screen.getByRole("combobox", { name: "Modelo" }) as HTMLSelectElement)
@@ -405,7 +405,7 @@ describe("Flujo UI completo con proveedor simulado", () => {
   it("protege rutas, inicia sesión, envía, muestra SSE y recupera conversación", async () => {
     const user = userEvent.setup();
     mount();
-    await screen.findByText("Bienvenido de nuevo");
+    await screen.findByRole("heading", { name: "Iniciar sesión" });
     await user.type(
       screen.getByLabelText("Correo electrónico"),
       "test@example.com",
@@ -433,7 +433,7 @@ describe("Flujo UI completo con proveedor simulado", () => {
     });
     expect(mock.sent[0]).not.toHaveProperty("messages");
     expect(mock.tables.conversations).toHaveLength(1);
-    await user.click(screen.getByRole("link", { name: /Nueva conversación/ }));
+    await user.click(screen.getByRole("link", { name: "Nuevo chat" }));
     await screen.findByRole("heading", { name: /¿En qué puedo ayudarte/ });
     await user.click(screen.getByRole("link", { name: "Hola mundo" }));
     await screen.findByText(
@@ -589,6 +589,6 @@ describe("Flujo UI completo con proveedor simulado", () => {
     expect(
       screen.getByText("La tienda se llama Forma. <script>alert('x')</script>"),
     ).toBeTruthy();
-    expect(document.querySelector(".composer-wrap script")).toBeNull();
+    expect(document.querySelector(".chat-summary script")).toBeNull();
   });
 });

@@ -1078,6 +1078,26 @@
         "batch_api": true
       },
       "reasoning_efforts": []
+    },
+    {
+      "id": "google/gemini-3.5-flash",
+      "name": "Gemini 3.5 Flash",
+      "description": "Modelo multimodal de Google para analizar fotos, capturas e ilustraciones.",
+      "context_length": 1000000,
+      "max_output_tokens": 65536,
+      "pricing": {
+        "prompt": 1.5,
+        "completion": 9,
+        "currency": "USD",
+        "unit": "per_million_tokens"
+      },
+      "capabilities": {
+        "vision": true,
+        "reasoning": true,
+        "tool_calling": true,
+        "structured_output": true
+      },
+      "reasoning_efforts": []
     }
   ]
 }

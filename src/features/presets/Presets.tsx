@@ -89,11 +89,7 @@ export function Presets() {
   return (
     <section className="page">
       <div className="page-heading">
-        <div>
-          <span className="eyebrow">PERSONALIZA TU IA</span>
-          <h1>Una voz para cada idea.</h1>
-          <p className="muted">Define cómo piensa y responde tu asistente.</p>
-        </div>
+        <h1>Presets</h1>
         <Button onClick={() => edit(null)}>
           <Plus size={16} />
           Nuevo preset

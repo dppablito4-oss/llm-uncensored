@@ -184,6 +184,9 @@ describe("Imagen NanoGPT, validación y frontera de secretos", () => {
       "Qwen Image 3 Uncensored",
       "Animagine XL 4.0",
       "Moxie Diffusion XL",
+      "FLUX.2 Klein 9B",
+      "Recraft V4.1 Flash V2",
+      "Luma Photon Flash",
     ]);
     expect(imagePrice("nsfw-gen-illustrious", "512x512")).toBe(0.0034);
     for (const patch of [
@@ -221,6 +224,37 @@ describe("Imagen NanoGPT, validación y frontera de secretos", () => {
     expect(body).not.toHaveProperty("guidance_scale");
     expect(body).not.toHaveProperty("seed");
   });
+  it.each([
+    ["flux-2-klein-9b", "1280*720", "1280x720"],
+    ["recraft/v4.1/flash/v2/text-to-image", "768x1024", "768x1024"],
+    ["luma/photon-flash", "auto", "auto"],
+  ])(
+    "genera con %s sin enviar controles incompatibles",
+    async (model_id, size, providerSize) => {
+      const data = {
+        request_id: crypto.randomUUID(),
+        model_id,
+        size,
+        prompt: "Un lago al amanecer",
+      };
+      expect(imageRequest.safeParse({ ...data, steps: 12 }).success).toBe(
+        false,
+      );
+      expect(imageRequest.safeParse({ ...data, size: "1x1" }).success).toBe(
+        false,
+      );
+      const response = await imageHandler(request(data), env);
+      expect(response.status).toBe(200);
+      expect(body).toEqual({
+        model: model_id,
+        size: providerSize,
+        prompt: data.prompt,
+        n: 1,
+        response_format: "b64_json",
+      });
+      expect(finished?.status).toBe("complete");
+    },
+  );
   it("valida límites y parámetros específicos de Qwen", () => {
     const qwen = {
       request_id: crypto.randomUUID(),
