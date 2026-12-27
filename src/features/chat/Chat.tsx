@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useInfiniteQuery,
   useQuery,
@@ -17,12 +17,16 @@ import {
   ChevronDown,
   Sparkles,
   Code2,
-  Feather,
   ArrowUpRight,
-  Brain,
+  Ellipsis,
+  ImagePlus,
+  Image as ImageIcon,
+  X,
 } from "lucide-react";
 import {
   allMessages,
+  getMessageImage,
+  includeMessageImages,
   messagePage,
   messagePageSize,
 } from "../../services/messages";
@@ -31,10 +35,11 @@ import { streamChat, getConversationSummary } from "../../services/chat";
 import { download } from "../../lib/utils";
 import { usesMobileKeyboard } from "../../lib/chat-input";
 import { useData } from "../../hooks/useData";
-import { useUsage } from "../../hooks/useUsage";
 import { Button } from "../../components/ui/button";
 import { ModelInfo } from "../../components/ModelInfo";
-import { modelPrice } from "../../../shared/models";
+import { defaultVisionModel, supportsVision } from "../../../shared/models";
+import { visionPrompt } from "../../../shared/vision";
+import { prepareVisionImage } from "../../lib/vision-image";
 import type {
   Conversation,
   Message,
@@ -73,6 +78,47 @@ function Markdown({ content }: { content: string }) {
     </ReactMarkdown>
   );
 }
+function MessageImage({ messageId }: { messageId: string }) {
+  const slot = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const element = slot.current;
+    if (!element || !("IntersectionObserver" in window)) {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "180px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const image = useQuery({
+    queryKey: ["message-image", messageId],
+    queryFn: () => getMessageImage(messageId),
+    enabled: visible,
+    staleTime: Infinity,
+  });
+  return (
+    <div className="message-image" ref={slot}>
+      {image.data ? (
+        <img src={image.data} alt="Imagen adjunta" />
+      ) : image.isError ? (
+        <button type="button" onClick={() => void image.refetch()}>
+          Reintentar imagen
+        </button>
+      ) : (
+        <ImageIcon size={20} aria-label="Cargando imagen adjunta" />
+      )}
+    </div>
+  );
+}
 export function Chat({ userId }: { userId: string }) {
   const { id } = useParams(),
     navigate = useNavigate(),
@@ -85,7 +131,6 @@ export function Chat({ userId }: { userId: string }) {
     scrollTop?: number;
   };
   const initial = recoveryState.ownerId === userId ? recoveryState : {};
-  const { data: usage } = useUsage();
   const { data: conversations = [] } = useData<Conversation>(
     "conversations",
     "updated_at",
@@ -100,15 +145,22 @@ export function Chat({ userId }: { userId: string }) {
     [text, setText] = useState(initial.draftText || ""),
     [draft, setDraft] = useState(""),
     [streamMessages, setStreamMessages] = useState<Message[] | null>(null),
-    [pendingUser, setPendingUser] = useState(""),
+    [pendingUser, setPendingUser] = useState<{
+      text: string;
+      image?: string;
+    } | null>(null),
+    [attachment, setAttachment] = useState<string>(),
+    [preparingImage, setPreparingImage] = useState(false),
     [busy, setBusy] = useState(false),
     [savingModel, setSavingModel] = useState(false),
     [phase, setPhase] = useState("Pensando"),
-    [contextNotice, setContextNotice] = useState(""),
-    [summaryWarning, setSummaryWarning] = useState(""),
     [notice, setNotice] = useState(initial.chatNotice || "");
   const mobileKeyboard = usesMobileKeyboard();
   const editor = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const optionsMenu = useRef<HTMLDetailsElement>(null);
+  const newConversation = useRef<string>(null);
+  const [aboveLatest, setAboveLatest] = useState(false);
   useEffect(() => {
     if (editor.current) {
       editor.current.style.height = "0px";
@@ -120,14 +172,13 @@ export function Chat({ userId }: { userId: string }) {
     positioned = useRef(false),
     mounted = useRef(true),
     previousHeight = useRef<number | null>(null);
-  const selectedModel = model || profile?.default_model || models[0]?.id || "",
-    selectedPreset =
-      preset === "none"
-        ? ""
-        : preset ||
-          current?.preset_id ||
-          (!id ? profile?.default_preset_id : "") ||
-          "";
+  const selectedPreset =
+    preset === "none"
+      ? ""
+      : preset ||
+        current?.preset_id ||
+        (!id ? profile?.default_preset_id : "") ||
+        "";
   const query = useInfiniteQuery({
     queryKey: ["messages", id],
     enabled: !!id,
@@ -138,6 +189,24 @@ export function Chat({ userId }: { userId: string }) {
   });
   const messages =
     streamMessages ?? (query.data?.pages.flat() || []).slice().reverse();
+  const visionModels = models.filter((m) => supportsVision(m.id));
+  const hasAttachment = Boolean(attachment || pendingUser?.image);
+  const preferredVisionModel =
+    visionModels.find((m) => m.id === defaultVisionModel)?.id ??
+    visionModels[0]?.id;
+  const conversationModel = messages.some((m) => m.has_image)
+    ? models.find((m) => m.id === current?.model_id)?.id
+    : undefined;
+  const selectedModel =
+    (hasAttachment
+      ? supportsVision(model)
+        ? model
+        : preferredVisionModel
+      : model || conversationModel) ||
+    profile?.default_model ||
+    models[0]?.id ||
+    "";
+  const canUseImage = supportsVision(selectedModel);
   const summaryQuery = useQuery({
     queryKey: ["conversation-summary", id],
     enabled: !!id,
@@ -171,26 +240,42 @@ export function Chat({ userId }: { userId: string }) {
       if (question) el.scrollTop = question.offsetTop - el.offsetTop;
     }
   }, [messages.length, pendingUser, initial.scrollTop]);
+  useEffect(() => {
+    const el = scroll.current;
+    if (el)
+      setAboveLatest(el.scrollHeight - el.scrollTop - el.clientHeight > 140);
+  }, [messages.length, draft, busy]);
   async function send(
     action: "send" | "edit" | "regenerate" = "send",
     target?: Message,
     edited?: string,
   ) {
-    if (busy || savingModel || !profile || abort.current) return;
-    const content = edited ?? text;
+    if (
+      busy ||
+      savingModel ||
+      preparingImage ||
+      !profile ||
+      !selectedModel ||
+      abort.current
+    )
+      return;
+    const image = action === "send" ? attachment : undefined;
+    if ((image || target?.has_image) && !canUseImage) {
+      setNotice("Elige un modelo con visión para usar esta imagen.");
+      return;
+    }
+    const content = edited ?? (image && !text.trim() ? visionPrompt : text);
     if (action !== "regenerate" && (!content.trim() || content.length > 12000))
       return;
     setNotice("");
     setBusy(true);
     setDraft("");
     setPhase("Pensando");
-    setContextNotice("");
-    setSummaryWarning("");
-    setPendingUser(action === "regenerate" ? "" : content);
+    setPendingUser(action === "regenerate" ? null : { text: content, image });
     setStreamMessages(messages);
     const controller = new AbortController();
     abort.current = controller;
-    let cid = id,
+    let cid = id ?? newConversation.current,
       accepted = false,
       failureNotice = "";
     try {
@@ -200,7 +285,7 @@ export function Chat({ userId }: { userId: string }) {
           model_id: selectedModel,
           preset_id: selectedPreset || null,
         });
-        cid = created.id; // Preserve this component until streaming completes; navigate after confirmation.
+        cid = newConversation.current = created.id;
       }
       await streamChat(
         {
@@ -211,44 +296,34 @@ export function Chat({ userId }: { userId: string }) {
           preset_id: selectedPreset || null,
           action,
           ...(target ? { target_id: target.id } : {}),
+          ...(image ? { image } : {}),
         },
         controller.signal,
         (event) => {
           if (event.type === "accepted") {
             accepted = true;
-            if (action === "send") setText("");
+            if (action === "send") {
+              setText("");
+              setAttachment(undefined);
+            }
           }
           if (event.type === "delta") setDraft((v) => v + (event.text || ""));
           if (event.type === "status") setPhase(event.message || "Pensando");
-          if (event.type === "context") {
-            if (
-              event.code ||
-              event.message?.startsWith("No se pudo actualizar el resumen")
-            ) {
-              setSummaryWarning(
-                event.message || "No se pudo actualizar el resumen.",
-              );
-            } else if (!event.message?.startsWith("Resumen de ")) {
-              setContextNotice((previous) =>
-                [...new Set([previous, event.message].filter(Boolean))].join(
-                  " ",
-                ),
-              );
-            }
-          }
         },
       );
       accepted = true;
-      if (action === "send") setText("");
+      if (action === "send") {
+        setText("");
+        setAttachment(undefined);
+      }
     } catch (error) {
       failureNotice = controller.signal.aborted
-        ? "Generación detenida. El servidor guardará el texto disponible como parcial. Actualiza el historial en unos segundos."
+        ? "Generación detenida."
         : error instanceof Error
           ? error.message
           : "No se pudo generar la respuesta.";
       if (!accepted && action === "send")
-        failureNotice +=
-          " Tu mensaje sigue en el editor. Revisa el historial antes de reenviarlo si hubo un corte de conexión.";
+        failureNotice += " Tu mensaje sigue en el editor.";
       setNotice(failureNotice);
     } finally {
       await Promise.all([
@@ -258,10 +333,10 @@ export function Chat({ userId }: { userId: string }) {
         client.invalidateQueries({ queryKey: ["conversation-summary", cid] }),
       ]);
       const readingPosition = scroll.current?.scrollTop ?? 0;
-      setPendingUser("");
+      setPendingUser(null);
       setDraft("");
       setStreamMessages(null);
-      if (!id && cid && mounted.current)
+      if (!id && cid && mounted.current && (accepted || !image))
         navigate("/chat/" + cid, {
           state: {
             ownerId: userId,
@@ -278,13 +353,12 @@ export function Chat({ userId }: { userId: string }) {
   }
   async function selectModel(value: string) {
     if (!profile || savingModel) return;
-    const previous = selectedModel;
+    const previous = model;
     setModel(value);
     setSavingModel(true);
     try {
       await change("profiles", profile.id, { default_model: value });
       await client.invalidateQueries({ queryKey: ["profiles"] });
-      setModel("");
     } catch {
       setModel(previous);
       setNotice(
@@ -292,6 +366,22 @@ export function Chat({ userId }: { userId: string }) {
       );
     } finally {
       setSavingModel(false);
+    }
+  }
+  async function attach(file?: File) {
+    if (!file || busy || preparingImage) return;
+    setPreparingImage(true);
+    setNotice("");
+    try {
+      setAttachment(await prepareVisionImage(file));
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "No se pudo adjuntar la imagen.",
+      );
+    } finally {
+      setPreparingImage(false);
     }
   }
   async function selectPreset(value: string) {
@@ -315,7 +405,10 @@ export function Chat({ userId }: { userId: string }) {
       download(
         `conversacion.${format}`,
         format === "json"
-          ? { conversation: current, messages: exported }
+          ? {
+              conversation: current,
+              messages: await includeMessageImages(exported),
+            }
           : `# ${current?.title || "Conversación"}
 
 ` +
@@ -343,57 +436,101 @@ ${m.content}`,
           <select
             id="model"
             value={selectedModel}
-            disabled={busy || savingModel}
+            disabled={busy || savingModel || preparingImage}
             onChange={(e) => void selectModel(e.target.value)}
           >
             {models.length ? (
-              models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} · {modelPrice(m.id)}
-                </option>
-              ))
+              (
+                [
+                  [visionModels, "Con visión", false],
+                  [
+                    models.filter((m) => !supportsVision(m.id)),
+                    "Texto",
+                    hasAttachment,
+                  ],
+                ] as const
+              ).map(
+                ([group, label, disabled]) =>
+                  group.length > 0 && (
+                    <optgroup key={label} label={label} disabled={disabled}>
+                      {group.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ),
+              )
             ) : (
               <option value="">Cargando modelos…</option>
             )}
           </select>
-          <ChevronDown size={14} />
-          {savingModel && (
-            <span className="muted small" role="status">
-              Guardando modelo…
-            </span>
-          )}
+          <ChevronDown size={14} aria-hidden="true" />
         </div>
-        <div className="row">
-          {id && (
-            <>
-              <Button
-                variant="ghost"
-                aria-label="Exportar Markdown"
-                onClick={() => void exportConversation("md")}
-              >
-                <Download size={16} />
-                <span className="desktop-label">Markdown</span>
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => void exportConversation("json")}
-              >
-                JSON
-              </Button>
-            </>
-          )}
+        <div className="chat-header-actions">
+          <Button asChild variant="ghost" className="toolbar-icon">
+            <Link to="/images" aria-label="Crear imagen" title="Crear imagen">
+              <ImagePlus size={19} />
+            </Link>
+          </Button>
+          <details
+            className="chat-options"
+            ref={optionsMenu}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && optionsMenu.current?.open) {
+                optionsMenu.current.open = false;
+                optionsMenu.current.querySelector("summary")?.focus();
+              }
+            }}
+          >
+            <summary aria-label="Opciones del chat" title="Opciones del chat">
+              <Ellipsis size={20} />
+            </summary>
+            <div className="chat-options-panel">
+              <ModelInfo id={selectedModel} />
+              {summaryQuery.data && (
+                <details className="chat-summary muted small">
+                  <summary>
+                    Resumen de este chat · {summaryQuery.data.source_count}{" "}
+                    mensajes
+                  </summary>
+                  <p>{summaryQuery.data.content}</p>
+                </details>
+              )}
+              {id && (
+                <div className="row">
+                  <Button
+                    variant="ghost"
+                    aria-label="Exportar Markdown"
+                    onClick={() => void exportConversation("md")}
+                  >
+                    <Download size={16} /> Markdown
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => void exportConversation("json")}
+                  >
+                    JSON
+                  </Button>
+                </div>
+              )}
+            </div>
+          </details>
         </div>
       </header>
-      <ModelInfo id={selectedModel} />
-      <div className="chat-scroll" ref={scroll}>
+      <div
+        className="chat-scroll"
+        ref={scroll}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          setAboveLatest(
+            el.scrollHeight - el.scrollTop - el.clientHeight > 140,
+          );
+        }}
+      >
         {!id && !busy ? (
           <div className="welcome">
             <h1>¿En qué puedo ayudarte?</h1>
-            <p>
-              Una pregunta, una idea a medias o algo por descubrir.
-              <br />
-              Este espacio es tuyo.
-            </p>
             <div className="suggestions">
               {[
                 {
@@ -407,12 +544,18 @@ ${m.content}`,
                   text: "Ayúdame a diseñar una pequeña aplicación. Hazme preguntas para empezar.",
                 },
                 {
-                  icon: Feather,
-                  title: "Encuentra las palabras",
-                  text: "Quiero escribir un texto. Ayúdame a definir la idea y el tono.",
+                  icon: ImageIcon,
+                  title: "Analiza una imagen",
+                  text: "",
                 },
               ].map((s) => (
-                <button key={s.title} onClick={() => setText(s.text)}>
+                <button
+                  key={s.title}
+                  onClick={() =>
+                    s.text ? setText(s.text) : fileInput.current?.click()
+                  }
+                  disabled={!s.text && !visionModels.length}
+                >
                   <s.icon size={18} />
                   <span>{s.title}</span>
                   <ArrowUpRight size={15} />
@@ -441,13 +584,15 @@ ${m.content}`,
             )}
             {messages.map((m) => (
               <article key={m.id} className={`message ${m.role}`}>
-                <div className="message-avatar">
-                  {m.role === "user" ? "TÚ" : "✳"}
-                </div>
                 <div className="message-body">
-                  <strong>{m.role === "user" ? "Tú" : "Forma"}</strong>
+                  <strong className="sr-only">
+                    {m.role === "user" ? "Tú" : "Forma"}
+                  </strong>
                   {m.role === "user" ? (
-                    <div className="user-text">{m.content}</div>
+                    <>
+                      {m.has_image && <MessageImage messageId={m.id} />}
+                      <div className="user-text">{m.content}</div>
+                    </>
                   ) : (
                     <Markdown content={m.content} />
                   )}
@@ -487,18 +632,23 @@ ${m.content}`,
             ))}
             {pendingUser && (
               <article className="message user" data-pending-question>
-                <div className="message-avatar">TÚ</div>
                 <div className="message-body">
-                  <strong>Tú</strong>
-                  <div className="user-text">{pendingUser}</div>
+                  <strong className="sr-only">Tú</strong>
+                  {pendingUser.image && (
+                    <img
+                      className="pending-image"
+                      src={pendingUser.image}
+                      alt="Imagen adjunta"
+                    />
+                  )}
+                  <div className="user-text">{pendingUser.text}</div>
                 </div>
               </article>
             )}
             {busy && (
               <article className="message assistant">
-                <div className="message-avatar">✳</div>
                 <div className="message-body">
-                  <strong>Forma</strong>
+                  <strong className="sr-only">Forma</strong>
                   {draft ? (
                     <>
                       <Markdown content={draft} />
@@ -534,7 +684,7 @@ ${m.content}`,
           </div>
         )}
       </div>
-      {(messages.length > 0 || busy) && (
+      {aboveLatest && (messages.length > 0 || busy) && (
         <button
           className="jump-latest"
           aria-label="Ir al último mensaje"
@@ -545,41 +695,10 @@ ${m.content}`,
             })
           }
         >
-          <ChevronDown size={16} /> Ir al último mensaje
+          <ChevronDown size={18} />
         </button>
       )}
       <div className="composer-wrap">
-        {summaryQuery.data && (
-          <details className="chat-summary muted small">
-            <summary>
-              Resumen de este chat · {summaryQuery.data.source_count} mensajes
-              {profile?.auto_summary === false ? " · desactivado" : ""}
-            </summary>
-            <p style={{ whiteSpace: "pre-wrap" }}>
-              {summaryQuery.data.content}
-            </p>
-            <p>
-              Puede omitir detalles. Los mensajes originales siguen en el
-              historial.
-            </p>
-          </details>
-        )}
-        {summaryWarning && (
-          <details className="summary-warning small" role="status">
-            <summary>
-              {summaryQuery.data
-                ? "El resumen anterior sigue activo"
-                : "No se pudo crear el resumen"}{" "}
-              · ver detalle
-            </summary>
-            <p>{summaryWarning}</p>
-          </details>
-        )}
-        {contextNotice && (
-          <p className="muted small" role="status">
-            {contextNotice}
-          </p>
-        )}
         {(notice || query.error) && (
           <div className="notice" role="alert">
             {notice || query.error?.message}
@@ -598,12 +717,38 @@ ${m.content}`,
             void send();
           }}
         >
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            hidden
+            aria-label="Seleccionar imagen"
+            onChange={(event) => {
+              void attach(event.currentTarget.files?.[0]);
+              event.currentTarget.value = "";
+            }}
+          />
+          {attachment && (
+            <div className="attachment-preview">
+              <img src={attachment} alt="Vista previa de la imagen" />
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label="Quitar imagen"
+                disabled={busy}
+                onClick={() => setAttachment(undefined)}
+              >
+                <X size={16} />
+              </Button>
+            </div>
+          )}
           <textarea
             ref={editor}
             aria-label="Mensaje"
-            aria-describedby="composer-help"
             enterKeyHint={mobileKeyboard ? "enter" : "send"}
-            placeholder="Dale forma a tu próxima idea…"
+            placeholder={
+              attachment ? "Pregunta sobre la imagen…" : "Escribe un mensaje…"
+            }
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={12000}
@@ -624,6 +769,19 @@ ${m.content}`,
           />
           <div className="composer-footer">
             <div className="row">
+              <Button
+                type="button"
+                variant="ghost"
+                className="toolbar-icon"
+                title="Adjuntar imagen"
+                aria-label="Adjuntar imagen"
+                disabled={
+                  busy || savingModel || preparingImage || !visionModels.length
+                }
+                onClick={() => fileInput.current?.click()}
+              >
+                <ImagePlus size={20} />
+              </Button>
               <select
                 aria-label="Preset activo"
                 value={presetValue}
@@ -637,14 +795,6 @@ ${m.content}`,
                   </option>
                 ))}
               </select>
-              <span className="memory-hint">
-                <Brain size={13} />
-                {profile?.memory_enabled &&
-                (presets.find((p) => p.id === presetValue)?.memory_enabled ??
-                  true)
-                  ? "Memoria activa"
-                  : "Sin memoria"}
-              </span>
             </div>
             {busy ? (
               <Button
@@ -658,7 +808,12 @@ ${m.content}`,
               <Button
                 aria-label="Enviar mensaje"
                 disabled={
-                  savingModel || !profile || !text.trim() || !selectedModel
+                  savingModel ||
+                  preparingImage ||
+                  !profile ||
+                  (!text.trim() && !attachment) ||
+                  (!!attachment && !canUseImage) ||
+                  !selectedModel
                 }
               >
                 <ArrowUp size={19} />
@@ -666,22 +821,19 @@ ${m.content}`,
             )}
           </div>
         </form>
-        <p id="composer-help" className="composer-help">
-          <span>
-            {mobileKeyboard
-              ? "Enter: salto de línea · Toca ↑ para enviar"
-              : "Enter: enviar · Shift+Enter: salto de línea"}
-          </span>
-          {text.length >= 10000 && (
-            <span>{text.length.toLocaleString()} / 12 000</span>
-          )}
-        </p>
-        <p className="composer-note">
-          {usage
-            ? `${usage.daily_tokens === null ? "Sin cuota diaria de tokens" : `${Math.max(0, usage.daily_tokens - usage.tokens_today).toLocaleString()} tokens disponibles hoy`} · ${usage.requests_today}${usage.daily_requests === null ? "" : `/${usage.daily_requests}`} solicitudes · `
-            : ""}
-          Forma puede equivocarse. Comprueba la información importante.
-        </p>
+        {preparingImage && (
+          <p className="composer-status" role="status">
+            Preparando imagen…
+          </p>
+        )}
+        {attachment && !canUseImage && (
+          <p className="composer-status">Elige un modelo con visión.</p>
+        )}
+        {text.length >= 11000 && (
+          <p className="composer-status">
+            {text.length.toLocaleString()} / 12 000
+          </p>
+        )}
       </div>
     </div>
   );

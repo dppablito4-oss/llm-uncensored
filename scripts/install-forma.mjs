@@ -19,6 +19,7 @@ const sql =
     "supabase/migrations/20261031021036_qwen_image_3.sql",
     "supabase/migrations/20261031023635_conversation_summaries.sql",
     "supabase/migrations/202611010001_remove_chat_daily_limits.sql",
+    "supabase/migrations/20261227220609_multimodal_chat_and_image_models.sql",
   ]
     .map((file) =>
       readFileSync(file, "utf8")

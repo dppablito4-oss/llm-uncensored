@@ -1,10 +1,14 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { handler } from "../supabase/functions/chat-stream/handler";
-import { defaultModel } from "../shared/models";
+import { defaultModel, modelCatalog } from "../shared/models";
+import { visionTokenReserve } from "../shared/vision";
 import type { ConversationSummary, HistoryTurn } from "../shared/summary";
 const uid = "11111111-1111-4111-8111-111111111111",
   cid = "22222222-2222-4222-8222-222222222222",
   eid = "33333333-3333-4333-8333-333333333333";
+const sampleImage =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+let visionReservation: Record<string, unknown> | undefined;
 const env = (name: string) =>
   ({
     SUPABASE_URL: "https://backend.test",
@@ -61,6 +65,7 @@ beforeEach(() => {
   finish = undefined;
   providerBody = undefined;
   reserveCount = 0;
+  visionReservation = undefined;
   prepareFails = false;
   contextTooLarge = false;
   chatHistory = undefined;
@@ -119,6 +124,15 @@ beforeEach(() => {
             seq: 1,
           },
         ]);
+      if (u.includes("/rpc/begin_vision_generation")) {
+        reserveCount++;
+        visionReservation = JSON.parse(String(init?.body));
+        return json(eid);
+      }
+      if (u.includes("/rest/v1/message_images")) {
+        expect(new URL(u).searchParams.get("message_id")).toBe("eq." + eid);
+        return json({ data_url: sampleImage });
+      }
       if (u.includes("/rpc/begin_generation")) {
         reserveCount++;
         return json(eid);
@@ -393,5 +407,90 @@ describe("Edge handler con proveedor simulado y SDK Supabase real", () => {
     const text = await response.text();
     expect(text).not.toContain('"type":"done"');
     expect(finish?.p_status).not.toBe("complete");
+  });
+});
+
+describe("Adjuntos de visión", () => {
+  it("envía la imagen a NanoGPT como contenido multimodal y reserva sus tokens", async () => {
+    const response = await handler(
+      req({ ...input(), content: "", image: sampleImage }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"type":"done"');
+    expect(visionReservation).toMatchObject({
+      p_image: sampleImage,
+      p_content: "Describe esta imagen.",
+      p_vision: true,
+    });
+    expect(providerBody?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: "user",
+          content: [
+            { type: "text", text: "hola" },
+            { type: "image_url", image_url: { url: sampleImage } },
+          ],
+        }),
+      ]),
+    );
+    expect(preparations[0].p_input).toBeGreaterThan(visionTokenReserve);
+  });
+  it("recupera la imagen anterior para preguntas de seguimiento", async () => {
+    chatHistory = [
+      {
+        id: eid,
+        seq: 1,
+        role: "user",
+        content: "Describe la foto",
+        status: "complete",
+        has_image: true,
+      },
+      {
+        seq: 2,
+        role: "assistant",
+        content: "Hay un árbol",
+        status: "complete",
+      },
+      { seq: 3, role: "user", content: "¿De qué color?", status: "complete" },
+    ];
+    const response = await handler(
+      req({ ...input(), content: "¿De qué color?" }),
+      env,
+    );
+    expect(await response.text()).toContain('"type":"done"');
+    expect(providerBody?.messages).toEqual(
+      expect.arrayContaining([
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Describe la foto" },
+            { type: "image_url", image_url: { url: sampleImage } },
+          ],
+        },
+        { role: "user", content: "¿De qué color?" },
+      ]),
+    );
+  });
+  it("rechaza MIME falso o un modelo sin visión antes de reservar", async () => {
+    const badMime = await handler(
+      req({
+        ...input(),
+        image: sampleImage.replace("image/png", "image/jpeg"),
+      }),
+      env,
+    );
+    expect(badMime.status).toBe(400);
+    const textModel = modelCatalog.find((model) => !model.capabilities.vision)!;
+    const incompatible = await handler(
+      req({ ...input(), model_id: textModel.id, image: sampleImage }),
+      env,
+    );
+    expect(incompatible.status).toBe(400);
+    expect(await incompatible.json()).toMatchObject({
+      code: "VISION_REQUIRED",
+    });
+    expect(reserveCount).toBe(0);
+    expect(providerBody).toBeUndefined();
   });
 });

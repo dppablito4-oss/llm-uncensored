@@ -1,4 +1,9 @@
-export type Turn = { role: string; content: string };
+export type Turn = {
+  role: string;
+  content: string;
+  id?: string;
+  has_image?: boolean;
+};
 // Conservative UTF-8 byte bound: a token cannot encode less than one byte.
 export const tokenBound = (text: string) =>
   new TextEncoder().encode(text).length;

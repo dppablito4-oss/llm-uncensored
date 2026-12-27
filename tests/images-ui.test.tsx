@@ -102,7 +102,5 @@ it("selecciona Moxie, muestra el precio por resolución y envía parámetros", a
       seed: 42,
     }),
   );
-  expect(
-    await screen.findByText("Imagen guardada en tu galería privada."),
-  ).toBeTruthy();
+  expect(await screen.findByText("Imagen guardada.")).toBeTruthy();
 });

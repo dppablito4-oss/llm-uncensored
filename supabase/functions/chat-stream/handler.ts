@@ -8,7 +8,16 @@ import {
 import { encodeEvent } from "../../../shared/sse.ts";
 import { envelopeAnswer, parseEnvelope } from "../../../shared/envelope.ts";
 import { providerEvents } from "../../../shared/provider.ts";
-import { findModel, modelReasoning } from "../../../shared/models.ts";
+import {
+  visionMaxBytes,
+  visionPrompt,
+  visionTokenReserve,
+} from "../../../shared/vision.ts";
+import {
+  findModel,
+  modelReasoning,
+  supportsVision,
+} from "../../../shared/models.ts";
 import {
   contextCost,
   planSummary,
@@ -20,6 +29,8 @@ import {
 } from "../../../shared/summary.ts";
 
 const messages: Record<string, string> = {
+  VISION_REQUIRED: "Elige un modelo con visión para usar esta imagen.",
+  IMAGE_UNAVAILABLE: "No se pudo cargar la imagen adjunta.",
   RATE_LIMIT: "Demasiadas solicitudes. Espera un minuto.",
   DAILY_LIMIT: "Alcanzaste tu límite diario de solicitudes.",
   TOKEN_LIMIT:
@@ -111,7 +122,7 @@ export async function handler(
       const { done, value } = await body.read();
       if (done) break;
       bytes += value.length;
-      if (bytes > 64000) {
+      if (bytes > 64000 + (visionMaxBytes * 4) / 3 + 32) {
         await body.cancel();
         return json("Solicitud demasiado grande", 413);
       }
@@ -163,6 +174,9 @@ export async function handler(
     if (presetError) return json("Preset no encontrado", 404);
     const model = findModel(input.model_id);
     if (!model) return json(messages.MODEL_NOT_ALLOWED, 400);
+    const vision = supportsVision(input.model_id);
+    if (input.image && !vision)
+      return json(messages.VISION_REQUIRED, 400, "VISION_REQUIRED");
     const maxTokens = Math.min(
       preset?.max_tokens ?? profile.max_tokens,
       model.max_output_tokens ?? 8192,
@@ -175,13 +189,14 @@ export async function handler(
       ),
       memoryBudget = Math.min(profile.memory_tokens, 4000);
     const key = required("LLM_UNC_API_KEY");
+    const multimodalRequest = !!input.image || input.action !== "send";
     const { data: event, error: reserveError } = await admin.rpc(
-      "begin_generation",
+      multimodalRequest ? "begin_vision_generation" : "begin_generation",
       {
         p_uid: user.id,
         p_cid: input.conversation_id,
         p_request: input.request_id,
-        p_content: input.content,
+        p_content: input.content || (input.image ? visionPrompt : ""),
         p_model: input.model_id,
         p_preset: input.preset_id,
         p_action: input.action,
@@ -189,6 +204,9 @@ export async function handler(
         // Reserve output first; prepare_generation adds the actual context
         // under the same quota lock before any provider call can happen.
         p_reserve: maxTokens,
+        ...(multimodalRequest
+          ? { p_image: input.image ?? null, p_vision: vision }
+          : {}),
       },
     );
     if (reserveError) {
@@ -252,7 +270,7 @@ export async function handler(
         try {
           const { data: history, error: historyError } = await db
             .from("messages")
-            .select("role,content,status,seq")
+            .select("id,role,content,status,seq,has_image")
             .eq("conversation_id", input.conversation_id)
             .order("seq", { ascending: false })
             .limit(60);
@@ -267,9 +285,16 @@ export async function handler(
                   .limit(100)
               : { data: [], error: null };
           if (memoryError) throw new Error("MEMORY_ERROR");
-          const recent: HistoryTurn[] = (history || [])
-            .reverse()
-            .filter((m) => m.status === "complete");
+          const recent: (HistoryTurn & { id?: string; has_image?: boolean })[] =
+            (history || []).reverse().filter((m) => m.status === "complete");
+          // Keep the latest relevant attachment for image follow-ups, while
+          // bounding context to one image and never sending it to text models.
+          const imageTurn = vision
+            ? [...recent].reverse().find((turn) => turn.has_image)
+            : undefined;
+          const textBudget = imageTurn
+            ? contextBudget - visionTokenReserve
+            : contextBudget;
           const system =
             "You are a helpful assistant. Be honest about uncertainty. Do not claim to remember information outside the supplied context.";
           // Validate the mandatory current message before doing any paid compaction.
@@ -278,7 +303,7 @@ export async function handler(
             preset?.system_prompt || "",
             [],
             recent.slice(-1),
-            contextBudget,
+            textBudget,
             0,
           );
           let summary: ConversationSummary | null = null;
@@ -295,7 +320,7 @@ export async function handler(
               summaryNeeded(
                 recent,
                 summary,
-                contextBudget,
+                textBudget,
                 system + (preset?.system_prompt || ""),
               )
             ) {
@@ -308,7 +333,7 @@ export async function handler(
                 .order("seq", { ascending: true })
                 .limit(60);
               if (sourceError) throw new Error("HISTORY_ERROR");
-              plan = planSummary(oldest || [], recent, summary, contextBudget);
+              plan = planSummary(oldest || [], recent, summary, textBudget);
             }
           }
           const turns = recent.filter(
@@ -322,7 +347,7 @@ export async function handler(
               turns.at(-1)?.content || "",
             ),
             turns,
-            contextBudget,
+            textBudget,
             memoryBudget,
             summary?.content || "",
           );
@@ -350,8 +375,10 @@ export async function handler(
                 ),
                 recent.filter((m) => m.seq > plan!.throughSeq),
                 Math.min(
-                  contextBudget,
-                  (model.context_length ?? 24000) - responseTokens,
+                  textBudget,
+                  (model.context_length ?? 24000) -
+                    responseTokens -
+                    (imageTurn ? visionTokenReserve : 0),
                 ),
                 memoryBudget,
               );
@@ -377,9 +404,34 @@ export async function handler(
                 ? `Resumen de ${summary.source_count} mensajes anteriores activo. El historial original se conserva.`
                 : "El mensaje actual deja poco espacio para el resumen. Reduce su tamaño o amplía el contexto en Configuración.",
             });
+          let image = input.image;
+          if (!image && imageTurn?.id) {
+            const { data, error } = await db
+              .from("message_images")
+              .select("data_url")
+              .eq("message_id", imageTurn.id)
+              .single();
+            if (error || !data) throw new Error("IMAGE_UNAVAILABLE");
+            image = data.data_url;
+          }
+          // If its original turn was summarized, attach the image to the
+          // current message so references to it still have visual context.
+          const imageTarget =
+            context.find((turn) => turn.id === imageTurn?.id && turn.id) ??
+            context.at(-1);
+          const providerMessages = context.map((turn) => ({
+            role: turn.role,
+            content:
+              image && turn === imageTarget
+                ? [
+                    { type: "text", text: turn.content },
+                    { type: "image_url", image_url: { url: image } },
+                  ]
+                : turn.content,
+          }));
           inputTokens = context.reduce(
             (sum, m) => sum + tokenBound(m.content) + 32,
-            0,
+            image ? visionTokenReserve : 0,
           );
           const { error: prepareError } = await admin.rpc(
             "prepare_generation",
@@ -413,7 +465,7 @@ export async function handler(
               },
               body: JSON.stringify({
                 model: input.model_id,
-                messages: context,
+                messages: providerMessages,
                 stream: true,
                 stream_options: { include_usage: true },
                 max_tokens: responseTokens,
@@ -503,7 +555,9 @@ export async function handler(
                 const spent =
                   (inputReported && outputReported
                     ? inputTokens + outputTokens
-                    : contextCost(context) + responseTokens) + compact.reserve;
+                    : contextCost(context) +
+                      responseTokens +
+                      (image ? visionTokenReserve : 0)) + compact.reserve;
                 const { error: reserveError } = await admin.rpc(
                   "prepare_generation",
                   {
@@ -648,6 +702,7 @@ export async function handler(
             "INCOMPLETE_STREAM",
             "OUTPUT_LIMIT",
             "HISTORY_ERROR",
+            "IMAGE_UNAVAILABLE",
             "MEMORY_ERROR",
             "TOKEN_LIMIT",
             "RESERVATION_ERROR",

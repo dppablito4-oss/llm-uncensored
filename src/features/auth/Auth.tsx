@@ -71,31 +71,17 @@ export function Auth({ recovery = false }: { recovery?: boolean }) {
   });
   return (
     <div className="auth-page">
-      <div className="auth-art">
-        <span className="eyebrow">FORMA / TU ESPACIO DE IA</span>
-        <h1>
-          Las buenas ideas
-          <br />
-          empiezan con
-          <br />
-          <em>una conversación.</em>
-        </h1>
-        <p>Tu voz. Tus modelos. Tu forma de pensar.</p>
-      </div>
       <form className="auth-card" onSubmit={submit}>
-        <div className="brand">
-          ✳ forma<span>AI WORKSPACE</span>
-        </div>
+        <div className="brand">✳ forma</div>
         <h2>
           {mode === "register"
-            ? "Crea tu espacio"
+            ? "Crear cuenta"
             : mode === "reset"
               ? "Recupera tu cuenta"
               : mode === "update"
                 ? "Nueva contraseña"
-                : "Bienvenido de nuevo"}
+                : "Iniciar sesión"}
         </h2>
-        <p className="muted">Continúa donde dejaste tus ideas.</p>
         {mode !== "update" && (
           <label>
             Correo electrónico

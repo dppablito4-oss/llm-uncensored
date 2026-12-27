@@ -3,6 +3,8 @@ import catalog from "./image-models.json" with { type: "json" };
 export type ImageModel = {
   id: string;
   name: string;
+  style: string;
+  mode: "basic" | "aspect" | "diffusion";
   description: string;
   prices: Record<string, number | undefined>;
   resolutions: string[];

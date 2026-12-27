@@ -1,6 +1,6 @@
 # Forma · AI Workspace
 
-MVP de chat personal construido para el repositorio **llm-uncensored**. React + TypeScript + Vite, Tailwind 4, componentes de estilo shadcn/ui con Radix, React Router (hash), Zustand, TanStack Query, React Hook Form/Zod, Markdown/GFM y Supabase. Frontend estático, sin servidor Node permanente. La interfaz usa identidad propia: **Forma**, verde salvia sobre carbón, tema claro opcional.
+MVP de chat personal construido para el repositorio **llm-uncensored**. React + TypeScript + Vite, Tailwind 4, componentes de estilo shadcn/ui con Radix, React Router (hash), Zustand, TanStack Query, React Hook Form/Zod, Markdown/GFM y Supabase. Frontend estático, sin servidor Node permanente. La interfaz usa una interfaz oscura de alto contraste con detalles verde salvia y tema claro opcional.
 
 El nombre del repositorio no garantiza que un modelo acepte cualquier petición. Las respuestas dependen del modelo y las condiciones del proveedor. No se añaden respuestas simuladas a la aplicación: los mocks viven únicamente en `tests/`.
 
@@ -48,7 +48,7 @@ Con el CNAME actual, abre `http://localhost:5173/`. Sin CNAME, la base es `/llm-
 
 ## Funcionalidades
 
-- 41 modelos de NanoGPT del catálogo `Uncensored` o identificados como uncensored/abliterated, con GLM 5.3 Flash Uncensored predeterminado. Selector con precios de entrada/salida por millón de tokens y ficha de contexto, salida máxima y capacidades. Actualiza la instantánea con `npm run sync:models`.
+- 41 modelos de NanoGPT del catálogo `Uncensored` o identificados como uncensored/abliterated, con GLM 5.3 Flash Uncensored predeterminado. Selector con precios de entrada/salida por millón de tokens y ficha de contexto, salida máxima y capacidades. Actualiza la instantánea con `npm run sync:models`. El selector agrupa los modelos con visión e incluye Gemini 3.5 Flash. Gemma 4 31B Gembrain Uncensored Heretic se preselecciona al adjuntar una imagen. El chat acepta una imagen por mensaje, comprimida en el navegador, con vista previa y seguimiento en la misma conversación.
 
 - Registro/login/logout, confirmación por email, recuperación y actualización de contraseña, rutas protegidas.
 - Sidebar con búsqueda por título, renombrar, archivar/recuperar y eliminar conversaciones.
@@ -124,10 +124,10 @@ Fuentes técnicas: [Supabase Auth en Edge](https://supabase.com/docs/guides/func
 
 ## Imágenes
 
-La sección **Imágenes** usa **Qwen Image 3 Uncensored** por defecto, con salida 1K/2K, ocho proporciones y precio de lista de USD 0,04 por imagen. También conserva Animagine XL 4.0 y Moxie Diffusion XL con sus controles de difusión. Los controles y límites se adaptan al modelo. Incluye galería privada paginada, descarga y eliminación del archivo y prompt, conservando el evento de consumo. Ver [docs/IMAGES.md](docs/IMAGES.md).
+La sección **Imágenes** usa **Qwen Image 3 Uncensored** por defecto, con salida 1K/2K, ocho proporciones y precio de lista de USD 0,04 por imagen. Incluye FLUX.2 Klein 9B y Luma Photon Flash para fotografía, Recraft V4.1 Flash V2 para ilustración y diseño, y los modelos Animagine XL 4.0 y Moxie Diffusion XL con sus controles de difusión. Los controles y límites se adaptan al modelo. Incluye galería privada paginada, descarga y eliminación del archivo y prompt, conservando el evento de consumo. Ver [docs/IMAGES.md](docs/IMAGES.md).
 
 La app está publicada en [GitHub Pages](https://chat.sypablitodp.site/). Los despliegues desde main se validan antes de publicar.
 
 El último modelo seleccionado se guarda en el perfil y se reutiliza en chats nuevos, antiguos y al iniciar sesión de nuevo. Los presets no cambian el modelo. No se usa un modelo auxiliar oculto. El resumen automático se puede desactivar en Configuración.
 
-La interfaz usa azul oscuro y negro, Markdown con negrita/cursiva/listas/tablas y una barra de entrada adaptable. La generación nunca fuerza el desplazamiento: el lector mantiene su posición incluso al reemplazar el texto temporal por la respuesta persistida. El botón «Ir al último mensaje» es explícito. Enter en móvil inserta una línea; en escritorio envía, y Shift+Enter inserta una línea.
+La interfaz usa carbón, Markdown con negrita/cursiva/listas/tablas y una barra de entrada adaptable. La generación nunca fuerza el desplazamiento: el lector mantiene su posición incluso al reemplazar el texto temporal por la respuesta persistida. El botón «Ir al último mensaje» es explícito. Enter en móvil inserta una línea; en escritorio envía, y Shift+Enter inserta una línea.

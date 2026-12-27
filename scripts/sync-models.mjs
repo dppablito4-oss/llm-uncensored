@@ -5,9 +5,11 @@ const response = await fetch(source, { signal: AbortSignal.timeout(30000) });
 if (!response.ok) throw new Error(`NanoGPT catalog HTTP ${response.status}`);
 const { data } = await response.json();
 const defaultModel = "z-ai/glm-5.3-flash-uncensored";
+const additionalVisionModels = new Set(["google/gemini-3.5-flash"]);
 const models = data
   .filter(
     (m) =>
+      additionalVisionModels.has(m.id) ||
       m.category === "Uncensored" ||
       /uncensored|abliterated/i.test(`${m.id} ${m.name}`),
   )
@@ -43,15 +45,7 @@ writeFileSync(
     2,
   ) + "\n",
 );
-const quote = (value) => "'" + value.replaceAll("'", "''") + "'";
-writeFileSync(
-  "supabase/migrations/202610300002_nanogpt_models.sql",
-  "-- Generated from the public NanoGPT catalog.\ninsert into forma.models(id,name,enabled) values\n" +
-    models
-      .map((model) => `(${quote(model.id)},${quote(model.name)},true)`)
-      .join(",\n") +
-    "\non conflict(id) do update set name=excluded.name;\n",
-);
+// Apply additions to forma.models with a new migration for existing databases.
 console.log(
   `Catalog synchronized: ${models.length} models, default ${defaultModel}`,
 );

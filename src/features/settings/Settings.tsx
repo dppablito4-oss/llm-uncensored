@@ -1,3 +1,5 @@
+import { includeMessageImages } from "../../services/messages";
+import type { Message } from "../../types";
 import { useState } from "react";
 import { Download, Trash2, Moon, Sun } from "lucide-react";
 import { useData, useRefresh } from "../../hooks/useData";
@@ -44,7 +46,9 @@ export function Settings() {
         tables.map((t) =>
           t === "conversation_summaries"
             ? list(t, "updated_at", "conversation_id")
-            : list(t),
+            : t === "messages"
+              ? list<Message>(t).then(includeMessageImages)
+              : list(t),
         ),
       );
       download(
@@ -58,12 +62,8 @@ export function Settings() {
   }
   return (
     <section className="page settings">
-      <span className="eyebrow">A TU MANERA</span>
-      <h1>Tu espacio, tus reglas.</h1>
-      <p className="muted">
-        Ajusta los pequeños detalles que hacen la diferencia.
-      </p>
-      <p role="status">{notice || error?.message}</p>
+      <h1>Configuración</h1>
+      {(notice || error) && <p role="status">{notice || error?.message}</p>}
       <article className="settings-card">
         <h2>Apariencia</h2>
         <div className="row">

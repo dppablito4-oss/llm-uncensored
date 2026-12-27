@@ -1,12 +1,15 @@
 {
-  "source": "https://nano-gpt.com/api/v1/images/models",
-  "fetched_at": "2026-10-30T20:32:07.797Z",
+  "source": "https://api.nano-gpt.com/api/v1/images/models",
+  "fetched_at": "2026-12-27",
   "models": [
     {
       "id": "qwen-image-3-uncensored",
       "name": "Qwen Image 3 Uncensored",
       "description": "Generación desde texto, con salida nativa en 1K o 2K y ocho proporciones. Publicado como Uncensored por NanoGPT. USD 0,04 por imagen en ambas resoluciones.",
-      "prices": { "1k": 0.04, "2k": 0.04 },
+      "prices": {
+        "1k": 0.04,
+        "2k": 0.04
+      },
       "resolutions": ["1k", "2k"],
       "aspect_ratios": [
         "1:1",
@@ -18,7 +21,9 @@
         "3:4",
         "4:5"
       ],
-      "max_prompt_characters": 10000
+      "max_prompt_characters": 10000,
+      "style": "General",
+      "mode": "aspect"
     },
     {
       "id": "nsfw-gen-illustrious",
@@ -51,7 +56,9 @@
         "512x512",
         "2048x2048"
       ],
-      "max_prompt_characters": 3000
+      "max_prompt_characters": 3000,
+      "style": "Anime",
+      "mode": "diffusion"
     },
     {
       "id": "hassaku-hentai",
@@ -84,7 +91,67 @@
         "512x512",
         "2048x2048"
       ],
-      "max_prompt_characters": 3000
+      "max_prompt_characters": 3000,
+      "style": "Ilustración",
+      "mode": "diffusion"
+    },
+    {
+      "id": "flux-2-klein-9b",
+      "name": "FLUX.2 Klein 9B",
+      "description": "Fotografía y escenas realistas.",
+      "prices": {
+        "1024*1024": 0.01,
+        "1280*720": 0.01,
+        "720*1280": 0.01,
+        "1536*1024": 0.01,
+        "1024*1536": 0.01,
+        "1536*1536": 0.01
+      },
+      "resolutions": [
+        "1024*1024",
+        "1280*720",
+        "720*1280",
+        "1536*1024",
+        "1024*1536",
+        "1536*1536"
+      ],
+      "max_prompt_characters": 3000,
+      "style": "Fotografía",
+      "mode": "basic"
+    },
+    {
+      "id": "recraft/v4.1/flash/v2/text-to-image",
+      "name": "Recraft V4.1 Flash V2",
+      "description": "Ilustración, diseño y composiciones gráficas.",
+      "prices": {
+        "1024x1024": 0.007,
+        "1024x768": 0.007,
+        "1024x576": 0.007,
+        "768x1024": 0.007,
+        "576x1024": 0.007
+      },
+      "resolutions": [
+        "1024x1024",
+        "1024x768",
+        "1024x576",
+        "768x1024",
+        "576x1024"
+      ],
+      "max_prompt_characters": 10000,
+      "style": "Ilustración",
+      "mode": "basic"
+    },
+    {
+      "id": "luma/photon-flash",
+      "name": "Luma Photon Flash",
+      "description": "Renderizado rápido para fotografía y conceptos.",
+      "prices": {
+        "auto": 0.005
+      },
+      "resolutions": ["auto"],
+      "max_prompt_characters": 3000,
+      "style": "Fotografía",
+      "mode": "basic"
     }
   ]
 }

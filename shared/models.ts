@@ -18,6 +18,7 @@ export type CatalogModel = {
 };
 export const modelCatalog = catalog.models as CatalogModel[];
 export const defaultModel = catalog.default_model;
+export const defaultVisionModel = "Gemma-4-31B-Gembrain-uncensored-heretic";
 export const catalogDate = catalog.fetched_at;
 export const catalogSource = catalog.source;
 export const findModel = (id: string) =>
@@ -55,3 +56,6 @@ export const modelPrice = (id: string) => {
     ? `${price(model.pricing?.prompt)} entrada / ${price(model.pricing?.completion)} salida · 1M tokens`
     : "Precio sin publicar";
 };
+
+export const supportsVision = (id: string) =>
+  findModel(id)?.capabilities.vision === true;

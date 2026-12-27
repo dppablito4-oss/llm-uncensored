@@ -5,7 +5,6 @@ import {
   imageModels,
   imageModel,
   imagePriceLabel,
-  qwenImageId,
 } from "../../../shared/images";
 import {
   generateImage,
@@ -28,7 +27,7 @@ export function Images() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const selected = imageModel(model)!;
-  const isQwen = model === qwenImageId;
+  const diffusion = selected.mode === "diffusion";
   const [deleting, setDeleting] = useState<string | null>(null);
   const gallery = useInfiniteQuery({
     queryKey: ["image-generations"],
@@ -74,18 +73,18 @@ export function Images() {
     event.preventDefault();
     if (busy || !prompt.trim()) return;
     setBusy(true);
-    setNotice("Generando tu imagen. Puedes tardar hasta dos minutos.");
+    setNotice("");
     try {
       await generateImage({
         model_id: model,
         prompt: prompt.trim(),
         size,
-        steps: isQwen ? null : steps,
-        cfg_scale: isQwen ? null : cfg,
-        seed: isQwen || seed === "" ? null : Number(seed),
-        ...(isQwen ? { aspect_ratio: aspect } : {}),
+        steps: diffusion ? steps : null,
+        cfg_scale: diffusion ? cfg : null,
+        seed: diffusion && seed !== "" ? Number(seed) : null,
+        ...(selected.aspect_ratios ? { aspect_ratio: aspect } : {}),
       });
-      setNotice("Imagen guardada en tu galería privada.");
+      setNotice("Imagen guardada.");
     } catch (error) {
       setNotice(
         error instanceof Error
@@ -106,14 +105,24 @@ export function Images() {
   }
   return (
     <section className="page image-page">
-      <span className="eyebrow">ESTUDIO DE IMÁGENES</span>
-      <h1>Dale forma a una imagen.</h1>
-      <p className="muted">Describe una escena, elige tu modelo y crea.</p>
+      <h1>Crear imagen</h1>
       <form
         className="settings-card image-form"
         onSubmit={(event) => void submit(event)}
       >
         <div className="form-grid">
+          <label className="wide">
+            Descripción de la imagen
+            <textarea
+              rows={4}
+              required
+              maxLength={selected.max_prompt_characters}
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              placeholder="Describe lo que quieres crear…"
+            />
+          </label>
+
           <label>
             Modelo
             <select
@@ -128,25 +137,27 @@ export function Images() {
             >
               {imageModels.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.name}
+                  {item.name} · {item.style}
                 </option>
               ))}
             </select>
           </label>
-          <label>
-            Resolución
-            <select
-              value={size}
-              disabled={busy}
-              onChange={(event) => setSize(event.target.value)}
-            >
-              {selected.resolutions.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
+          {selected.resolutions.length > 1 && (
+            <label>
+              Resolución
+              <select
+                value={size}
+                disabled={busy}
+                onChange={(event) => setSize(event.target.value)}
+              >
+                {selected.resolutions.map((value) => (
+                  <option key={value} value={value}>
+                    {value.replace(/[x*]/g, " × ").toUpperCase()}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {selected.aspect_ratios && (
             <label>
               Proporción
@@ -163,18 +174,7 @@ export function Images() {
               </select>
             </label>
           )}
-          <label className="wide">
-            Descripción de la imagen
-            <textarea
-              rows={4}
-              required
-              maxLength={selected.max_prompt_characters}
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder="Una ciudad flotante al atardecer, estilo anime, luz cálida y detalles arquitectónicos…"
-            />
-          </label>
-          {!isQwen && (
+          {diffusion && (
             <>
               <label>
                 Pasos
@@ -212,34 +212,22 @@ export function Images() {
               </label>
             </>
           )}
-          <div className="image-price">
-            <strong>{imagePriceLabel(model, size)}</strong>
-            <small>Tarifa de lista aproximada · 1 imagen por solicitud</small>
-          </div>
         </div>
-        <p className="muted small">{selected.description}</p>
-        <div className="row">
+        <div className="row image-submit">
+          <small className="muted">{imagePriceLabel(model, size)}</small>
           <Button disabled={busy || !prompt.trim()}>
             <ImagePlus size={16} />
             {busy ? "Generando…" : "Generar imagen"}
           </Button>
-          <small className="muted">
-            {isQwen
-              ? "Qwen administra automáticamente la generación; elige resolución y proporción."
-              : "La semilla no garantiza resultados idénticos."}{" "}
-            El costo real se guarda cuando el proveedor lo reporta.
-          </small>
         </div>
       </form>
-      <p role="status">{notice || gallery.error?.message}</p>
+      {(notice || gallery.error) && (
+        <p className="image-status" role="status">
+          {notice || gallery.error?.message}
+        </p>
+      )}
       <div className="page-heading">
-        <div>
-          <h2>Tu galería</h2>
-          <p className="muted small">
-            Solo tú puedes acceder a tus imágenes. Carga páginas anteriores para
-            ver más.
-          </p>
-        </div>
+        <h2>Galería</h2>
         <Button variant="outline" onClick={() => void gallery.refetch()}>
           <RefreshCw size={15} />
           Actualizar
@@ -247,7 +235,7 @@ export function Images() {
       </div>
       {gallery.isPending && <p className="muted">Cargando galería…</p>}
       {!gallery.isPending && !images.length && (
-        <p className="muted">Tu primera imagen empieza con una idea.</p>
+        <p className="muted">Aún no hay imágenes.</p>
       )}
       <div className="image-gallery">
         {images.map((row) => (
@@ -269,25 +257,25 @@ export function Images() {
               <strong>{imageModel(row.model_id)?.name || row.model_id}</strong>
               <p>{row.prompt}</p>
               <small className="muted">
-                {row.model_id === qwenImageId ? (
+                {imageModel(row.model_id)?.mode === "aspect" ? (
                   <>
                     {row.size.toUpperCase()} · {row.aspect_ratio || "1:1"}
                   </>
-                ) : (
+                ) : row.steps !== null ? (
                   <>
                     {row.size} · {row.steps} pasos · CFG {row.cfg_scale} ·{" "}
                     {row.seed === null
                       ? "Semilla aleatoria"
                       : `Semilla ${row.seed}`}
                   </>
-                )}
+                ) : row.size !== "auto" ? (
+                  row.size.replace("*", " × ")
+                ) : null}
               </small>
               <div className="row">
-                <small>
-                  {row.cost_usd === null
-                    ? "Costo no reportado"
-                    : `USD ${Number(row.cost_usd).toFixed(4)}`}
-                </small>
+                {row.cost_usd !== null && (
+                  <small>USD {Number(row.cost_usd).toFixed(4)}</small>
+                )}
                 {row.status === "complete" && row.object_path && (
                   <Button variant="ghost" onClick={() => void download(row)}>
                     <Download size={14} />

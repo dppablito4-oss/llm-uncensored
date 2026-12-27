@@ -34,13 +34,7 @@ export function Memory() {
   return (
     <section className="page">
       <div className="page-heading">
-        <div>
-          <span className="eyebrow">CONTINUIDAD, CON TU PERMISO</span>
-          <h1>Lo que importa, permanece.</h1>
-          <p className="muted">
-            Tú decides qué recordar. Nunca se crean memorias automáticamente.
-          </p>
-        </div>
+        <h1>Memoria</h1>
         <Button
           onClick={() => {
             setEditing(null);

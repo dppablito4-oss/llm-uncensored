@@ -23,3 +23,25 @@ export async function allMessages(conversation: string) {
     before = page.at(-1)!.seq;
   }
 }
+
+export async function getMessageImage(messageId: string) {
+  const { data, error } = await supabase
+    .from("message_images")
+    .select("data_url")
+    .eq("message_id", messageId)
+    .single();
+  if (error) throw error;
+  return data.data_url as string;
+}
+
+export async function includeMessageImages(messages: Message[]) {
+  const exported: (Message & { image?: string })[] = [];
+  for (const message of messages) {
+    exported.push(
+      message.has_image
+        ? { ...message, image: await getMessageImage(message.id) }
+        : message,
+    );
+  }
+  return exported;
+}
